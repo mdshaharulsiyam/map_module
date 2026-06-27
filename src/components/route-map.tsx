@@ -7,9 +7,9 @@ import { useTheme } from '@/hooks/use-theme';
 
 const WebViewComponent = WebView as any;
 
-const ROUTE_POINTS = {
-  start: { latitude: 23.7937, longitude: 90.4066, name: 'Banani (Start)' },
-  end: { latitude: 23.7330, longitude: 90.4172, name: 'Motijheel (End)' },
+const INITIAL_POINTS = {
+  start: { latitude: 23.7937, longitude: 90.4066 },
+  end: { latitude: 23.7330, longitude: 90.4172 },
 };
 
 type MapTypeOption = {
@@ -46,6 +46,7 @@ export function RouteMap() {
   const [selectedMapType, setSelectedMapType] = useState<MapTypeOption>(MAP_TYPES[0]);
   const [showTypeSelector, setShowTypeSelector] = useState(false);
   const [routeInfo, setRouteInfo] = useState<{ distance: string; duration: string } | null>(null);
+  const [lastUpdatedMarker, setLastUpdatedMarker] = useState<string>('Drag pins or tap map to customize route');
   const selectorAnim = useRef(new Animated.Value(0)).current;
 
   const toggleTypeSelector = () => {
@@ -60,7 +61,7 @@ export function RouteMap() {
   };
 
   const resetRoute = () => {
-    webViewRef.current?.injectJavaScript('resetRoute();');
+    webViewRef.current?.injectJavaScript('resetToDefault();');
   };
 
   const zoomIn = () => {
@@ -85,6 +86,9 @@ export function RouteMap() {
           distance: `${data.distance} km`,
           duration: `${data.duration} mins`,
         });
+        if (data.interaction) {
+          setLastUpdatedMarker(data.interaction);
+        }
       } else if (data.type === 'ROUTE_INFO_FALLBACK') {
         setRouteInfo({
           distance: `${data.distance} km`,
@@ -125,7 +129,7 @@ export function RouteMap() {
           border-radius: 8px !important;
           font-family: system-ui, sans-serif !important;
           font-size: 11px !important;
-          font-weight: 500 !important;
+          font-weight: 600 !important;
           box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06) !important;
         }
       </style>
@@ -146,37 +150,73 @@ export function RouteMap() {
         }).addTo(map);
 
         var startIcon = L.divIcon({
-          html: '<div style="background-color: #10B981; width: 16px; height: 16px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 10px rgba(16,185,129,0.6);"></div>',
+          html: '<div style="background-color: #10B981; width: 18px; height: 18px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 12px rgba(16,185,129,0.8); cursor: grab;"></div>',
           className: 'custom-pin-start',
-          iconSize: [22, 22],
-          iconAnchor: [11, 11]
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
         });
 
         var endIcon = L.divIcon({
-          html: '<div style="background-color: #EF4444; width: 16px; height: 16px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 10px rgba(239,68,68,0.6);"></div>',
+          html: '<div style="background-color: #EF4444; width: 18px; height: 18px; border-radius: 50%; border: 3px solid white; box-shadow: 0 0 12px rgba(239,68,68,0.8); cursor: grab;"></div>',
           className: 'custom-pin-end',
-          iconSize: [22, 22],
-          iconAnchor: [11, 11]
+          iconSize: [24, 24],
+          iconAnchor: [12, 12]
         });
 
-        var start = [${ROUTE_POINTS.start.latitude}, ${ROUTE_POINTS.start.longitude}];
-        var end = [${ROUTE_POINTS.end.latitude}, ${ROUTE_POINTS.end.longitude}];
+        var start = [${INITIAL_POINTS.start.latitude}, ${INITIAL_POINTS.start.longitude}];
+        var end = [${INITIAL_POINTS.end.latitude}, ${INITIAL_POINTS.end.longitude}];
         var routeLine;
 
-        // Add Markers
-        L.marker(start, { icon: startIcon }).addTo(map).bindTooltip('<b>Start:</b> Banani', {
-          permanent: true,
-          direction: 'top',
-          className: 'custom-tooltip'
+        // Add Draggable Markers
+        var startMarker = L.marker(start, { icon: startIcon, draggable: true }).addTo(map);
+        var endMarker = L.marker(end, { icon: endIcon, draggable: true }).addTo(map);
+
+        updateTooltips();
+
+        // Marker Drag Listeners
+        startMarker.on('dragend', function() {
+          start = [startMarker.getLatLng().lat, startMarker.getLatLng().lng];
+          fetchRoute('Start point updated');
         });
 
-        L.marker(end, { icon: endIcon }).addTo(map).bindTooltip('<b>End:</b> Motijheel', {
-          permanent: true,
-          direction: 'top',
-          className: 'custom-tooltip'
+        endMarker.on('dragend', function() {
+          end = [endMarker.getLatLng().lat, endMarker.getLatLng().lng];
+          fetchRoute('End point updated');
         });
 
-        function fetchRoute() {
+        // Tap Map listener to alternative place pins
+        var placeStartNext = true;
+        map.on('click', function(e) {
+          if (placeStartNext) {
+            start = [e.latlng.lat, e.latlng.lng];
+            startMarker.setLatLng(e.latlng);
+            placeStartNext = false;
+            fetchRoute('Start point placed');
+          } else {
+            end = [e.latlng.lat, e.latlng.lng];
+            endMarker.setLatLng(e.latlng);
+            placeStartNext = true;
+            fetchRoute('End point placed');
+          }
+        });
+
+        function updateTooltips() {
+          startMarker.bindTooltip('<b>START (Green)</b><br/>Drag or tap map', {
+            permanent: true,
+            direction: 'top',
+            className: 'custom-tooltip'
+          });
+
+          endMarker.bindTooltip('<b>END (Red)</b><br/>Drag or tap map', {
+            permanent: true,
+            direction: 'top',
+            className: 'custom-tooltip'
+          });
+        }
+
+        function fetchRoute(interactionMsg) {
+          updateTooltips();
+          var msg = interactionMsg || 'Route recalculated';
           var url = 'https://router.project-osrm.org/route/v1/driving/' + start[1] + ',' + start[0] + ';' + end[1] + ',' + end[0] + '?geometries=geojson&overview=full';
           
           fetch(url)
@@ -190,7 +230,8 @@ export function RouteMap() {
                 window.ReactNativeWebView.postMessage(JSON.stringify({
                   type: 'ROUTE_INFO',
                   distance: distanceKm,
-                  duration: durationMin
+                  duration: durationMin,
+                  interaction: msg
                 }));
 
                 if (routeLine) {
@@ -204,8 +245,6 @@ export function RouteMap() {
                     opacity: 0.8
                   }
                 }).addTo(map);
-
-                map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
               } else {
                 drawFallbackLine();
               }
@@ -226,7 +265,6 @@ export function RouteMap() {
             dashArray: '5, 10',
             opacity: 0.8
           }).addTo(map);
-          map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
           
           var straightDistance = (L.latLng(start).distanceTo(L.latLng(end)) / 1000).toFixed(2);
           window.ReactNativeWebView.postMessage(JSON.stringify({
@@ -236,7 +274,7 @@ export function RouteMap() {
           }));
         }
 
-        // Fetch on startup
+        // Fetch initial route
         fetchRoute();
 
         function setMapStyle(styleUrl) {
@@ -255,9 +293,15 @@ export function RouteMap() {
           map.zoomOut();
         }
 
-        function resetRoute() {
+        function resetToDefault() {
+          start = [${INITIAL_POINTS.start.latitude}, ${INITIAL_POINTS.start.longitude}];
+          end = [${INITIAL_POINTS.end.latitude}, ${INITIAL_POINTS.end.longitude}];
+          startMarker.setLatLng(start);
+          endMarker.setLatLng(end);
+          placeStartNext = true;
+          fetchRoute('Route reset to default');
           if (routeLine) {
-            map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
+            map.fitBounds(L.latLngBounds([start, end]), { padding: [50, 50] });
           }
         }
       </script>
@@ -299,14 +343,14 @@ export function RouteMap() {
             />
           </View>
           <View>
-            <Text style={[styles.headerTitle, { color: theme.text }]}>Route Navigator</Text>
+            <Text style={[styles.headerTitle, { color: theme.text }]}>Interactive Route</Text>
             <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>
-              OSRM Driving path
+              {lastUpdatedMarker}
             </Text>
           </View>
         </View>
         <View style={[styles.osmBadge, { borderColor: isDark ? '#10B98122' : '#D1FAE5', backgroundColor: '#ECFDF5' }]}>
-          <Text style={[styles.osmBadgeText, { color: '#10B981' }]}>ROUTING</Text>
+          <Text style={[styles.osmBadgeText, { color: '#10B981' }]}>INTERACTIVE</Text>
         </View>
       </View>
 
@@ -394,7 +438,7 @@ export function RouteMap() {
           />
         </Pressable>
 
-        {/* Re-center */}
+        {/* Reset to default route */}
         <Pressable
           onPress={resetRoute}
           style={({ pressed }) => [
@@ -409,9 +453,9 @@ export function RouteMap() {
         >
           <SymbolView
             name={{
-              ios: 'location.fill',
-              android: 'my_location',
-              web: 'my_location',
+              ios: 'arrow.counterclockwise',
+              android: 'refresh',
+              web: 'refresh',
             }}
             tintColor="#10B981"
             size={18}
@@ -552,9 +596,9 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '400',
-    marginTop: 1,
+    marginTop: 2,
   },
   osmBadge: {
     paddingHorizontal: 10,
@@ -563,7 +607,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   osmBadgeText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
     letterSpacing: 0.5,
   },

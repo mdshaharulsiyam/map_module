@@ -30,6 +30,9 @@ export default function AppTabs() {
           <TabTrigger name="route" href="/route" asChild>
             <TabButton>Route</TabButton>
           </TabTrigger>
+          <TabTrigger name="picker" href="/picker" asChild>
+            <TabButton>Picker</TabButton>
+          </TabTrigger>
         </CustomTabList>
       </TabList>
     </Tabs>
