@@ -33,6 +33,9 @@ export default function AppTabs() {
           <TabTrigger name="picker" href="/picker" asChild>
             <TabButton>Picker</TabButton>
           </TabTrigger>
+          <TabTrigger name="tracking" href="/tracking" asChild>
+            <TabButton>Tracking</TabButton>
+          </TabTrigger>
         </CustomTabList>
       </TabList>
     </Tabs>
